@@ -28,6 +28,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 # identical (SDK discovery, command execution, workspace root).
 from repack_apk import (
     find_android_tool,
+    normalize_arch_values,
     run_cmd,
     workspace_root,
 )
@@ -38,7 +39,7 @@ def list_apk_arches(apk_path: Path) -> List[str]:
     seen = set()
     with ZipFile(apk_path, "r") as zin:
         for name in zin.namelist():
-            if not name.startswith("lib/"):
+            if not name.startswith("lib/") or name.endswith("/"):
                 continue
             parts = name.split("/")
             if len(parts) >= 3 and parts[1] and parts[1] not in seen:
@@ -76,20 +77,17 @@ def split_single_arch(
 
 
 def resolve_arches(apk_path: Path, requested: List[str]) -> List[str]:
-    if requested:
-        # Preserve requested order, drop duplicates.
-        out: List[str] = []
-        seen = set()
-        for a in requested:
-            if a and a not in seen:
-                seen.add(a)
-                out.append(a)
-        return out
-
     discovered = list_apk_arches(apk_path)
     if not discovered:
         raise RuntimeError(f"No native libraries found in {apk_path}")
-    return discovered
+
+    arches = normalize_arch_values(requested)
+    missing = [arch for arch in arches if arch not in discovered]
+    if missing:
+        raise RuntimeError(
+            f"Architectures not found in {apk_path}: {', '.join(missing)}"
+        )
+    return arches or discovered
 
 
 def build_output_name(apk: Path, arch: str, override_prefix: Optional[str]) -> str:
@@ -181,24 +179,23 @@ def do_split(args: argparse.Namespace) -> int:
     for arch in arches:
         out_name = build_output_name(apk, arch, args.output_prefix)
         signed_path = out_dir / out_name
-        if signed_path.exists():
-            signed_path.unlink()
-
-        with tempfile.TemporaryDirectory() as tmp_dir_str:
+        with tempfile.TemporaryDirectory(dir=out_dir) as tmp_dir_str:
             tmp_dir = Path(tmp_dir_str)
             unsigned = tmp_dir / f"{arch}-unsigned.apk"
             aligned = tmp_dir / f"{arch}-aligned.apk"
+            signed = tmp_dir / out_name
 
             split_single_arch(apk, unsigned, arch)
             sign_apk(
                 unsigned,
                 aligned,
-                signed_path,
+                signed,
                 keystore,
                 args.key_alias,
                 args.keystore_pass,
                 args.key_pass,
             )
+            signed.replace(signed_path)
 
         print(f"[OK] {arch:<16} -> {signed_path}")
 
