@@ -126,35 +126,23 @@ def find_strip_tool() -> Optional[Path]:
 
 
 def find_android_tool(tool_base_name: str) -> Optional[Path]:
-    direct = shutil.which(tool_base_name)
-    if direct:
-        return Path(direct)
-
     executable_names = [tool_base_name]
     if os.name == "nt":
         executable_names = [f"{tool_base_name}.exe", f"{tool_base_name}.bat", tool_base_name]
 
     sdk_root = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
-    if not sdk_root:
-        return None
+    if sdk_root:
+        build_tools = Path(sdk_root) / "build-tools"
+        if build_tools.is_dir():
+            versions = sorted(build_tools.iterdir(), key=lambda p: version_key(p.name), reverse=True)
+            for version_dir in versions:
+                for name in executable_names:
+                    candidate = version_dir / name
+                    if candidate.is_file():
+                        return candidate
 
-    build_tools = Path(sdk_root) / "build-tools"
-    if not build_tools.exists():
-        return None
-
-    candidates: List[Tuple[Tuple[int, ...], Path]] = []
-    for version_dir in build_tools.iterdir():
-        if not version_dir.is_dir():
-            continue
-        for name in executable_names:
-            candidate = version_dir / name
-            if candidate.exists():
-                candidates.append((version_key(version_dir.name), candidate))
-
-    if not candidates:
-        return None
-    candidates.sort(key=lambda x: x[0], reverse=True)
-    return candidates[0][1]
+    direct = shutil.which(tool_base_name)
+    return Path(direct) if direct else None
 
 
 def run_cmd(args: List[str], fail_msg: str) -> None:
