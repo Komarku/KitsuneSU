@@ -35,9 +35,9 @@ fun getVersionCode(): Int {
     val commitCount = getGitCommitCount()
     val major = 3
     val end = 4001
-    return (major * 10000 + commitCount - end).coerceAtLeast(31000)
+    return (major * 10000 + commitCount - end).coerceAtLeast(31001)
 }
 
 fun getVersionName(): String {
-    return "3.1.0-KitsuneSU"
+    return "3.1.1-KitsuneSU"
 }
